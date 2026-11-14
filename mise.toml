@@ -1,0 +1,3 @@
+# CI builds with stable (dtolnay/rust-toolchain@stable).
+[tools]
+rust = "stable"
