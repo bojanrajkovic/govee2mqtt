@@ -151,7 +151,7 @@ impl GoveeApiClient {
         &self,
         device: &HttpDeviceInfo,
     ) -> anyhow::Result<Vec<DeviceCapability>> {
-        if !device.supports_dynamic_scenes() {
+        if !device.supports_dynamic_scenes() || device.is_group() {
             return Ok(vec![]);
         }
 
@@ -230,19 +230,7 @@ impl GoveeApiClient {
         let mut result = vec![];
 
         let scene_caps = self.get_device_scenes(device).await?;
-        // DIY scenes are optional: GeneralGroup devices answer 400 "devices not exist", and that
-        // must not hide their regular scenes.
-        let diy_caps = match self.get_device_diy_scenes(device).await {
-            Ok(caps) => caps,
-            Err(err) => {
-                log::warn!(
-                    "get_device_diy_scenes({sku} {id}): {err:#}",
-                    sku = device.sku,
-                    id = device.device
-                );
-                vec![]
-            }
-        };
+        let diy_caps = self.get_device_diy_scenes(device).await?;
         let undoc_caps =
             match GoveeUndocumentedApi::synthesize_platform_api_scene_list(&device.sku).await {
                 Ok(caps) => caps,
@@ -717,6 +705,14 @@ impl HttpDeviceInfo {
         self.capability_by_instance("brightness").is_some()
     }
 
+    /// Govee's app groups (GeneralGroup, SameModeGroup, BaseGroup) and DreamView scenes are
+    /// listed by the Platform API as devices, but the `device/state` and `device/diy-scenes`
+    /// endpoints reject them with 400 "devices not exist". Their ids are numeric, unlike the
+    /// MAC-style ids of physical devices.
+    pub fn is_group(&self) -> bool {
+        self.sku.ends_with("Group") || self.sku == "DreamViewScenic"
+    }
+
     pub fn supports_dynamic_scenes(&self) -> bool {
         self.capabilities
             .iter()
@@ -1148,6 +1144,16 @@ mod test {
     fn get_device_scenes() {
         let resp: GetDeviceScenesResponse = from_json(&SCENE_LIST).unwrap();
         k9::assert_matches_snapshot!(format!("{resp:#?}"));
+    }
+
+    #[test]
+    fn groups_are_recognized_by_sku() {
+        let mut info: HttpDeviceInfo = from_json(include_str!("../test-data/h1310.json")).unwrap();
+        assert!(!info.is_group());
+        for sku in ["GeneralGroup", "SameModeGroup", "BaseGroup", "DreamViewScenic"] {
+            info.sku = sku.to_string();
+            assert!(info.is_group(), "{sku}");
+        }
     }
 
     #[test]
