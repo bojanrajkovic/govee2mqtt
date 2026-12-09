@@ -541,9 +541,11 @@ impl GoveeApiClient {
 struct GetDeviceScenesResponse {
     #[serde(rename = "requestId")]
     pub request_id: String,
+    // Govee sometimes answers with `"msg": null` and no `code` (seen for GeneralGroup devices).
+    #[serde(default)]
     pub code: u32,
-    #[serde(rename = "msg")]
-    pub message: String,
+    #[serde(default, rename = "msg")]
+    pub message: Option<String>,
     pub payload: GetDeviceScenesResponsePayload,
 }
 
@@ -1134,6 +1136,16 @@ mod test {
     fn get_device_scenes() {
         let resp: GetDeviceScenesResponse = from_json(&SCENE_LIST).unwrap();
         k9::assert_matches_snapshot!(format!("{resp:#?}"));
+    }
+
+    #[test]
+    fn get_device_scenes_with_null_msg_and_no_code() {
+        let resp: GetDeviceScenesResponse = from_json(
+            r#"{"requestId":"uuid","msg":null,"payload":{"sku":"GeneralGroup","device":"33497477","capabilities":[]}}"#,
+        )
+        .unwrap();
+        assert!(resp.message.is_none());
+        assert!(resp.payload.capabilities.is_empty());
     }
 
     const GET_DEVICE_STATE_EXAMPLE: &str = include_str!("../test-data/get_device_state.json");
